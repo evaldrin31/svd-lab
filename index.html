@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SVD Noise Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a pocket lab instrument, calm and exact, made for a maths examiner holding a phone
+   IDEA: a lab worksheet that runs itself: photo in, matrix, noise, SVD, verdict
+   PICTURE: the noisy and cleaned photo side by side, large, at the top
+   COLOUR and TYPE: white ground, maroon #7B2D3A lead, green #2E7D32 for the winner; Manrope
+   LAYOUT: one column on phones; photo tiles, controls, PSNR bars, two charts, maths check */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141012);--ink:light-dark(#1b1416,#f2ecee);--mut:light-dark(#5d5458,#b9adb2);--line:light-dark(#e7dfe2,#3a3034);--acc:light-dark(#7B2D3A,#e9a3ae);--acc2:light-dark(#2E7D32,#8fd694);--tile:light-dark(#f7f2f3,#1f191b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--acc);color:light-dark(#fff,#141012);padding:18px max(5vw,16px) 16px}
+header h1{margin:0;font-size:clamp(26px,6vw,40px);line-height:1.05;font-weight:800}
+header p{margin:4px 0 0;font-size:14px;opacity:.9}
+main{max-width:1000px;margin:0 auto;padding:14px max(4vw,14px) 40px}
+.btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0 14px}
+.btn{display:flex;align-items:center;justify-content:center;min-height:48px;padding:8px 10px;border-radius:12px;border:2px solid var(--acc);background:transparent;color:var(--acc);font:700 15px Manrope,sans-serif;text-align:center;cursor:pointer}
+.btn.main{background:var(--acc);color:light-dark(#fff,#141012)}
+.btn:focus-visible,input:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media(max-width:600px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles figure:first-child{grid-column:1/-1;max-width:60%;justify-self:center}}
+figure{margin:0;background:var(--tile);border-radius:12px;padding:6px}
+figure canvas{display:block;width:100%;height:auto;border-radius:8px;background:#000}
+figcaption{font-size:13px;color:var(--mut);padding:5px 2px 0;line-height:1.3}
+figcaption b{color:var(--ink)}
+#status{font-size:14px;color:var(--mut);min-height:22px;margin:8px 0}
+h2{font-size:20px;margin:22px 0 8px;line-height:1.2}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:44px;padding:8px 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--tile);color:var(--ink);font:600 14px Manrope,sans-serif;cursor:pointer}
+.chip[aria-pressed=true]{border-color:var(--acc);background:var(--acc);color:light-dark(#fff,#141012)}
+.ctl{margin:12px 0}.ctl label{display:flex;justify-content:space-between;font-size:15px;font-weight:600}
+.ctl label span{color:var(--acc);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:44px;accent-color:var(--acc)}
+.note{font-size:14px;color:var(--mut);margin:4px 0}
+.bars{display:grid;gap:6px}
+.bar{display:grid;grid-template-columns:8.5em minmax(0,1fr) 4.5em;align-items:center;gap:8px;font-size:14px}
+.bar i{display:block;height:22px;border-radius:6px;background:var(--acc)}
+.bar.noisy i{background:var(--mut)}.bar.best i{background:var(--acc2)}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:700}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:700px){.charts{grid-template-columns:1fr}}
+.fig{position:relative;min-height:220px;background:var(--tile);border-radius:12px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td{padding:7px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+td:nth-child(2){text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:700}
+.f{font-size:14px;color:var(--mut);line-height:1.6}
+footer{font-size:13px;color:var(--mut);margin-top:24px;border-top:1px solid var(--line);padding-top:10px}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:width .4s ease}}
+</style>
+</head>
+<body>
+<header>
+<h1>SVD Noise Lab</h1>
+<p>Noise reduction in digital images using SVD · UBA5310 Probabilistic Methods and Linear Algebra</p>
+</header>
+<main>
+<div class="btns">
+<label class="btn main" for="cam">Take a photo</label>
+<label class="btn" for="gal">Choose a photo</label>
+<button class="btn" id="sample" type="button">Sample image</button>
+</div>
+<input id="cam" type="file" accept="image/*" capture="environment">
+<input id="gal" type="file" accept="image/*">
+<div class="tiles">
+<figure><canvas id="cvA"></canvas><figcaption><b>Original A</b> <span id="capA"></span></figcaption></figure>
+<figure><canvas id="cvN"></canvas><figcaption><b>Noisy N = A + E</b> <span id="capN"></span></figcaption></figure>
+<figure><canvas id="cvR"></canvas><figcaption><b id="capRt">Cleaned</b> <span id="capR"></span></figcaption></figure>
+</div>
+<div id="status" role="status">Loading the sample image…</div>
+
+<h2>Noise level</h2>
+<div class="ctl"><label for="sg">Gaussian noise σ <span id="sgv">20</span></label><input id="sg" type="range" min="0" max="60" value="20"></div>
+<button class="chip" id="renoise" type="button">New random noise</button>
+
+<h2>Denoising method</h2>
+<div class="chips" id="chips"></div>
+<div class="ctl" id="pk"><label for="kk">Rank k (singular values kept) <span id="kv"></span></label><input id="kk" type="range" min="1" max="100" value="10"></div>
+<div class="ctl" id="pc" hidden><label for="cc">Threshold factor c <span id="cv"></span></label><input id="cc" type="range" min="0.1" max="1.5" step="0.05" value="0.55"></div>
+<p class="note" id="mnote"></p>
+
+<h2>Which method cleans best?</h2>
+<div class="bars" id="bars"></div>
+
+<h2>Singular values and PSNR</h2>
+<div class="charts">
+<div class="fig"><svg id="ch1" role="img" aria-label="Singular values of the noisy image on a log scale"></svg></div>
+<div class="fig"><svg id="ch2" role="img" aria-label="PSNR against rank k"></svg></div>
+</div>
+<p class="note">Left: a few large singular values hold the picture; the flat tail is mostly noise. Right: PSNR peaks at the best rank, then falls as noisy components come back.</p>
+
+<h2>The maths, checked on your photo</h2>
+<table id="chk"></table>
+<p class="f">N = UΣVᵀ (one-sided Jacobi SVD) · Aₖ = Σᵢ₌₁ᵏ σᵢuᵢvᵢᵀ · soft threshold σᵢ → max(σᵢ − τ, 0) · noise edge σ(√m + √n) · PSNR = 10·log₁₀(255² / MSE)</p>
+<footer>Your photo never leaves your phone: it is shrunk to a small grayscale matrix and every calculation runs in this page. Built by Vino Aldrin E and Joe Jerish for the UBA5310 capstone (faculty: Dr. Gowri Senthil).</footer>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const MAX=160;
+const M=[["trunc","Truncated SVD"],["soft","Soft threshold"],["gd","Auto (Gavish–Donoho)"],["block","Block-wise SVD"]];
+let A=null,H=0,W=0,N=null,sv=null,curve=null,res={},sigma=20,seed=7,method="trunc",k=10,cSoft=.55,cBlock=.55,orth=0;
+
+function rng(s){return()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function psnr(ref,x){let e=0;for(let i=0;i<ref.length;i++){const v=Math.min(255,Math.max(0,x[i]))-ref[i];e+=v*v}e/=ref.length;return e?10*Math.log10(65025/e):99}
+
+function jacobi(cols,rows){ // one-sided Jacobi: cols are columns of an rows x C matrix; returns sorted S, U (rows-dim), V (C-dim)
+  const C=cols.length,V=[];for(let j=0;j<C;j++){const v=new Float64Array(C);v[j]=1;V.push(v)}
+  for(let sw=0;sw<40;sw++){let rot=0;
+    for(let p=0;p<C-1;p++){const a=cols[p];for(let q=p+1;q<C;q++){const b=cols[q];let al=0,be=0,ga=0;
+      for(let i=0;i<rows;i++){al+=a[i]*a[i];be+=b[i]*b[i];ga+=a[i]*b[i]}
+      if(ga===0||Math.abs(ga)<=1e-11*Math.sqrt(al*be))continue;rot++;
+      const z=(be-al)/(2*ga),t=(z>=0?1:-1)/(Math.abs(z)+Math.sqrt(1+z*z)),c=1/Math.sqrt(1+t*t),s=c*t;
+      for(let i=0;i<rows;i++){const x=a[i],y=b[i];a[i]=c*x-s*y;b[i]=s*x+c*y}
+      const vp=V[p],vq=V[q];for(let i=0;i<C;i++){const x=vp[i],y=vq[i];vp[i]=c*x-s*y;vq[i]=s*x+c*y}}}
+    if(!rot)break}
+  const S=cols.map(a=>{let s=0;for(let i=0;i<rows;i++)s+=a[i]*a[i];return Math.sqrt(s)});
+  const idx=S.map((_,i)=>i).sort((x,y)=>S[y]-S[x]);
+  return{S:idx.map(i=>S[i]),U:idx.map(i=>{const s=S[i],u=new Float64Array(rows);if(s>1e-9)for(let r=0;r<rows;r++)u[r]=cols[i][r]/s;return u}),V:idx.map(i=>V[i])}
+}
+function svdImg(X,h,w){ // returns S, L (left, length h), R (right, length w)
+  if(h<=w){const cols=[];for(let y=0;y<h;y++)cols.push(Float64Array.from(X.subarray(y*w,y*w+w)));const j=jacobi(cols,w);return{S:j.S,L:j.V,R:j.U}}
+  const cols=[];for(let x=0;x<w;x++){const c=new Float64Array(h);for(let y=0;y<h;y++)c[y]=X[y*w+x];cols.push(c)}const j=jacobi(cols,h);return{S:j.S,L:j.U,R:j.V}
+}
+function recon(s,wts,h,w){const out=new Float64Array(h*w);wts.forEach((g,i)=>{if(g<=0)return;const L=s.L[i],R=s.R[i];for(let y=0;y<h;y++){const a=g*L[y];if(!a)continue;const o=y*w;for(let x=0;x<w;x++)out[o+x]+=a*R[x]}});return out}
+
+function blockwise(c){
+  const b=16,st=8,tau=c*sigma*2*Math.sqrt(b),out=new Float64Array(H*W),wt=new Float64Array(H*W);
+  const ps=n=>{const a=[];for(let p=0;p+b<=n;p+=st)a.push(p);if(a[a.length-1]!==n-b)a.push(n-b);return a};
+  for(const y0 of ps(H))for(const x0 of ps(W)){
+    const blk=new Float64Array(b*b);for(let y=0;y<b;y++)for(let x=0;x<b;x++)blk[y*b+x]=N[(y0+y)*W+x0+x];
+    const s=svdImg(blk,b,b),r=recon(s,s.S.map(v=>v-tau),b,b);
+    for(let y=0;y<b;y++)for(let x=0;x<b;x++){const i=(y0+y)*W+x0+x;out[i]+=r[y*b+x];wt[i]++}}
+  for(let i=0;i<out.length;i++)out[i]/=wt[i];return out
+}
+
+function draw(cv,X){cv.width=W;cv.height=H;const ctx=cv.getContext("2d"),im=ctx.createImageData(W,H);
+  for(let i=0;i<W*H;i++){const v=Math.min(255,Math.max(0,Math.round(X[i])));im.data[4*i]=im.data[4*i+1]=im.data[4*i+2]=v;im.data[4*i+3]=255}ctx.putImageData(im,0,0)}
+
+function setImage(src){ // src: canvas or image element
+  const sw=src.naturalWidth||src.width,sh=src.naturalHeight||src.height,sc=Math.min(1,MAX/Math.max(sw,sh));
+  W=Math.max(16,Math.round(sw*sc));H=Math.max(16,Math.round(sh*sc));
+  const c=document.createElement("canvas");c.width=W;c.height=H;const ctx=c.getContext("2d");ctx.drawImage(src,0,0,W,H);
+  const d=ctx.getImageData(0,0,W,H).data;A=new Float64Array(W*H);for(let i=0;i<W*H;i++)A[i]=.299*d[4*i]+.587*d[4*i+1]+.114*d[4*i+2];
+  draw($("cvA"),A);$("capA").textContent=`· ${H} × ${W} matrix`;run()
+}
+
+function run(){$("status").textContent="Computing the SVD…";setTimeout(compute,30)}
+function compute(){
+  const t0=performance.now(),r=rng(seed);N=new Float64Array(W*H);
+  for(let i=0;i<N.length;i++){let u=0;while(!u)u=r();N[i]=A[i]+sigma*Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*r())}
+  sv=svdImg(N,H,W);const n=sv.S.length;
+  curve=[];const acc=new Float64Array(W*H);
+  for(let i=0;i<n;i++){const s=sv.S[i],L=sv.L[i],R=sv.R[i];for(let y=0;y<H;y++){const a=s*L[y];const o=y*W;for(let x=0;x<W;x++)acc[o+x]+=a*R[x]}curve.push(psnr(A,acc))}
+  const kb=curve.indexOf(Math.max(...curve))+1;res.kbest=kb;k=kb;
+  const kk=$("kk");kk.max=n;kk.value=k;
+  let o=0;const m=Math.min(n,60);for(let i=0;i<m;i++)for(let j=0;j<m;j++){let d=0;const a=sv.L[i],b=sv.L[j];for(let y=0;y<H;y++)d+=a[y]*b[y];d-=i===j?1:0;o+=d*d}orth=Math.sqrt(o);
+  res.block=sigma>0?blockwise(cBlock):A.slice();res.blockC=cBlock;
+  render();$("status").textContent=`Done in ${((performance.now()-t0)/1000).toFixed(1)} s · noise σ = ${sigma} added to your photo`
+}
+function edge(){return sigma*(Math.sqrt(H)+Math.sqrt(W))}
+function gdTau(){const b=Math.min(H,W)/Math.max(H,W),l=Math.sqrt(2*(b+1)+8*b/((b+1)+Math.sqrt(b*b+14*b+1)));return l*Math.sqrt(Math.max(H,W))*sigma}
+function outputs(){
+  const S=sv.S;
+  const T=recon(sv,S.map((s,i)=>i<k?s:0),H,W),Tb=recon(sv,S.map((s,i)=>i<res.kbest?s:0),H,W);
+  const ts=cSoft*edge(),So=recon(sv,S.map(s=>s-ts),H,W);
+  const tg=gdTau(),G=recon(sv,S.map(s=>s>tg?s:0),H,W);
+  return{trunc:T,truncBest:Tb,soft:So,gd:G,block:res.block,kgd:S.filter(s=>s>tg).length,ksoft:S.filter(s=>s>ts).length}
+}
+function render(){
+  const out=outputs(),pn=psnr(A,N);draw($("cvN"),N);$("capN").textContent=`· ${pn.toFixed(2)} dB`;
+  const shown={trunc:out.trunc,soft:out.soft,gd:out.gd,block:out.block}[method];draw($("cvR"),shown);
+  const pr=psnr(A,shown);$("capRt").textContent=M.find(x=>x[0]===method)[1];$("capR").textContent=`· ${pr.toFixed(2)} dB (+${(pr-pn).toFixed(2)})`;
+  $("kv").textContent=k+(k===res.kbest?" (best)":"");$("cv").textContent=(method==="block"?cBlock:cSoft).toFixed(2);
+  $("pk").hidden=method!=="trunc";$("pc").hidden=!(method==="soft"||method==="block");
+  $("mnote").textContent={trunc:`Keep the top k singular values. Best k for this photo and noise: ${res.kbest}.`,
+    soft:`Every singular value is reduced by τ = c·σ(√m+√n) = ${(cSoft*edge()).toFixed(0)}; ${out.ksoft} stay above zero.`,
+    gd:`Threshold chosen from σ alone: τ = ${gdTau().toFixed(0)}, keeps k = ${out.kgd}. No slider needed.`,
+    block:`Overlapping 16 × 16 blocks, each with its own SVD and soft threshold, averaged back together.${res.blockC!==cBlock?" Tap New random noise or move σ to apply the new c.":""}`}[method];
+  const rows=[["Noisy",pn,"noisy"],[`Truncated (k=${res.kbest})`,psnr(A,out.truncBest)],["Soft threshold",psnr(A,out.soft)],[`Auto G–D (k=${out.kgd})`,psnr(A,out.gd)],["Block-wise",psnr(A,out.block)]];
+  const best=Math.max(...rows.slice(1).map(r=>r[1])),lo=Math.min(...rows.map(r=>r[1]))-3,hi=best+1;
+  $("bars").innerHTML=rows.map(r=>`<div class="bar ${r[2]||(r[1]===best?"best":"")}"><span>${r[0]}</span><span><i style="width:${Math.max(4,(r[1]-lo)/(hi-lo)*100)}%"></i></span><span>${r[1].toFixed(2)} dB</span></div>`).join("");
+  let mu=0,sd=0;for(let i=0;i<N.length;i++)mu+=N[i]-A[i];mu/=N.length;for(let i=0;i<N.length;i++)sd+=(N[i]-A[i]-mu)**2;sd=Math.sqrt(sd/N.length);
+  const ed=edge(),above=sv.S.filter(s=>s>ed).length;
+  $("chk").innerHTML=[["Matrix size m × n",`${H} × ${W}`],["Noise sample mean (expected 0)",mu.toFixed(3)],[`Noise sample std (expected ${sigma})`,sd.toFixed(3)],
+    ["Largest singular values σ₁, σ₂, σ₃",sv.S.slice(0,3).map(s=>s.toFixed(1)).join(", ")],["Orthogonality ‖UᵀU − I‖ (expected ≈ 0)",orth.toExponential(2)],
+    ["Noise edge σ(√m + √n)",ed.toFixed(0)],["σᵢ above the noise edge",`${above} of ${sv.S.length}`],["Energy kept by rank k",(sv.S.slice(0,k).reduce((a,s)=>a+s*s,0)/sv.S.reduce((a,s)=>a+s*s,0)*100).toFixed(2)+" %"]]
+    .map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("");
+  charts()
+}
+function charts(){
+  const c1=$("ch1"),c2=$("ch2");if(!sv)return;
+  const pl=(s,fn)=>{const w=s.clientWidth,h=s.clientHeight;if(w<10)return;s.innerHTML=fn(w,h)};
+  const css=getComputedStyle(document.body),ink=css.color,acc=css.getPropertyValue("--acc"),mut=css.getPropertyValue("--mut"),grn=css.getPropertyValue("--acc2");
+  pl(c1,(w,h)=>{const S=sv.S.filter(s=>s>1e-6),L=S.map(s=>Math.log10(s)),y0=Math.floor(Math.min(...L)),y1=Math.ceil(Math.max(...L)),l=40,r=10,t=24,b=28;
+    const X=i=>l+(i/(S.length-1))*(w-l-r),Y=v=>t+(y1-v)/(y1-y0)*(h-t-b);let g=`<text x="${l}" y="16" font-size="13" font-weight="700" fill="${ink}">Singular values σᵢ (log scale)</text>`;
+    for(let v=y0;v<=y1;v++)g+=`<line x1="${l}" x2="${w-r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${mut}" stroke-opacity=".25"/><text x="${l-6}" y="${Y(v)+4}" font-size="11" text-anchor="end" fill="${mut}">10${["⁰","¹","²","³","⁴","⁵","⁶"][v]||v}</text>`;
+    const e=Math.log10(edge());if(sigma>0&&e>y0&&e<y1)g+=`<line x1="${l}" x2="${w-r}" y1="${Y(e)}" y2="${Y(e)}" stroke="${mut}" stroke-dasharray="5 4"/><text x="${w-r}" y="${Y(e)-5}" font-size="11" text-anchor="end" fill="${mut}">noise edge</text>`;
+    g+=`<polyline fill="none" stroke="${acc}" stroke-width="2.2" points="${L.map((v,i)=>X(i).toFixed(1)+","+Y(v).toFixed(1)).join(" ")}"/>`;
+    if(method==="trunc")g+=`<line x1="${X(k-1)}" x2="${X(k-1)}" y1="${t}" y2="${h-b}" stroke="${grn}" stroke-width="2"/><text x="${X(k-1)+5}" y="${t+12}" font-size="11" fill="${grn}">k = ${k}</text>`;
+    return g+`<text x="${(l+w-r)/2}" y="${h-6}" font-size="11" text-anchor="middle" fill="${mut}">index i</text>`});
+  pl(c2,(w,h)=>{const n=curve.length,lo=Math.floor(Math.min(...curve,psnr(A,N))-1),hi=Math.ceil(Math.max(...curve)+1),l=34,r=10,t=24,b=28;
+    const X=i=>l+(i/(n-1))*(w-l-r),Y=v=>t+(hi-v)/(hi-lo)*(h-t-b);let g=`<text x="${l}" y="16" font-size="13" font-weight="700" fill="${ink}">PSNR (dB) vs rank k</text>`;
+    const step=Math.max(1,Math.ceil((hi-lo)/5));for(let v=lo;v<=hi;v+=step)g+=`<line x1="${l}" x2="${w-r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${mut}" stroke-opacity=".25"/><text x="${l-6}" y="${Y(v)+4}" font-size="11" text-anchor="end" fill="${mut}">${v}</text>`;
+    const pn=psnr(A,N);g+=`<line x1="${l}" x2="${w-r}" y1="${Y(pn)}" y2="${Y(pn)}" stroke="${mut}" stroke-dasharray="5 4"/><text x="${w-r}" y="${Y(pn)+14}" font-size="11" text-anchor="end" fill="${mut}">noisy ${pn.toFixed(1)}</text>`;
+    g+=`<polyline fill="none" stroke="${acc}" stroke-width="2.2" points="${curve.map((v,i)=>X(i).toFixed(1)+","+Y(v).toFixed(1)).join(" ")}"/>`;
+    g+=`<circle cx="${X(k-1)}" cy="${Y(curve[k-1])}" r="5" fill="${grn}"/><text x="${Math.min(X(k-1)+8,w-60)}" y="${Y(curve[k-1])-8}" font-size="11" fill="${grn}">k = ${k}</text>`;
+    return g+`<text x="${(l+w-r)/2}" y="${h-6}" font-size="11" text-anchor="middle" fill="${mut}">rank k</text>`});
+}
+const ro=new ResizeObserver(charts);ro.observe($("ch1"));ro.observe($("ch2"));
+
+$("chips").innerHTML=M.map(m=>`<button class="chip" type="button" data-m="${m[0]}" aria-pressed="${m[0]===method}">${m[1]}</button>`).join("");
+$("chips").addEventListener("click",e=>{const b=e.target.closest("[data-m]");if(!b)return;method=b.dataset.m;document.querySelectorAll("#chips .chip").forEach(c=>c.setAttribute("aria-pressed",c.dataset.m===method));if(sv)render()});
+$("kk").addEventListener("input",e=>{k=+e.target.value;render()});
+$("cc").addEventListener("input",e=>{const v=+e.target.value;if(method==="block"){cBlock=v}else cSoft=v;render()});
+$("cc").addEventListener("change",()=>{if(method==="block"){res.block=blockwise(cBlock);res.blockC=cBlock;render()}});
+let tm=0;$("sg").addEventListener("input",e=>{sigma=+e.target.value;$("sgv").textContent=sigma;clearTimeout(tm);tm=setTimeout(run,250)});
+$("renoise").addEventListener("click",()=>{seed=(seed*16807+11)%2147483647;run()});
+function fromFile(f){if(!f)return;$("status").textContent="Reading your photo…";const u=URL.createObjectURL(f),im=new Image();
+  im.onload=()=>{setImage(im);URL.revokeObjectURL(u)};im.onerror=()=>{$("status").textContent="That file could not be read as an image. Try another photo."};im.src=u}
+$("cam").addEventListener("change",e=>fromFile(e.target.files[0]));$("gal").addEventListener("change",e=>fromFile(e.target.files[0]));
+function sample(){const c=document.createElement("canvas");c.width=200;c.height=150;const x=c.getContext("2d");
+  const g=x.createLinearGradient(0,0,0,150);g.addColorStop(0,"#e8e8e8");g.addColorStop(1,"#7a7a7a");x.fillStyle=g;x.fillRect(0,0,200,150);
+  x.fillStyle="#2b2b2b";x.fillRect(18,70,70,60);x.fillStyle="#fafafa";x.beginPath();x.arc(150,48,26,0,7);x.fill();
+  x.fillStyle="#555";for(let i=0;i<6;i++)x.fillRect(110+i*14,96,7,40);x.fillStyle="#111";x.font="bold 30px sans-serif";x.fillText("SVD",26,52);
+  x.strokeStyle="#fff";x.lineWidth=3;x.beginPath();x.moveTo(0,140);x.lineTo(200,118);x.stroke();setImage(c)}
+$("sample").addEventListener("click",sample);
+sample();
+}
+</script>
+</body>
+</html>
